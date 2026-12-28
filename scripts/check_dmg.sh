@@ -5,6 +5,7 @@
 # app started its bundled brain, picked the Demo model and finished a dry run.
 #
 #   scripts/check_dmg.sh [path/to/Freefall.dmg]      default: dist/Freefall.dmg
+#                                                    (on an Intel Mac: dist/Freefall-macOS-intel.dmg)
 #
 # Uses only tools every Mac has (hdiutil, codesign, plutil, grep). Writes the
 # self-test output (result.json, brain.log, three onboarding PNGs) to
@@ -17,7 +18,12 @@ set -eu
 # Resolved (pwd -P), as dmg_brain.py resolves the paths it builds from, so a
 # checkout reached through a symlink is still found by the leak check below.
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
-DMG="${1:-$ROOT/dist/Freefall.dmg}"
+HOST_ARCH="$(uname -m)"
+case "$HOST_ARCH" in
+  x86_64) DEFAULT_DMG="$ROOT/dist/Freefall-macOS-intel.dmg" ;;
+  *) DEFAULT_DMG="$ROOT/dist/Freefall.dmg" ;;
+esac
+DMG="${1:-$DEFAULT_DMG}"
 OUTPUT_ROOT="${FREEFALL_CHECK_OUT:-$ROOT/build/dmg/check}"
 MNT="$ROOT/build/dmg/mnt"
 CLEAN_PATH=/bin:/sbin
@@ -36,6 +42,14 @@ trap 'hdiutil detach -quiet "$MNT" 2>/dev/null || hdiutil detach -quiet -force "
 APP="$MNT/Freefall.app"
 PY="$APP/Contents/Resources/brain/python/bin/python3"
 [ -x "$PY" ] || fail "no bundled brain at $PY"
+for bin in "$APP/Contents/MacOS/Freefall" "$PY"; do
+  ARCHS="$(lipo -archs "$bin" 2>/dev/null || true)"
+  case " $ARCHS " in
+    *" $HOST_ARCH "*) ;;
+    *) fail "$bin has Mach-O architectures '$ARCHS', expected $HOST_ARCH" ;;
+  esac
+done
+echo "   architecture ok: $HOST_ARCH"
 codesign --verify --strict --deep "$APP" || fail "the app's signature does not verify"
 echo "   signature ok: $(codesign -dv "$APP" 2>&1 | grep -E '^(Authority|Signature)=' | head -1)"
 echo "   runtime flags: $(codesign -dv "$APP" 2>&1 | grep -o 'flags=[^ ]*' | head -1)"

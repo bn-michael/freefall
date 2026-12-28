@@ -22,6 +22,7 @@ set -eu
 
 REPO='walidboulanouar/freefall'
 DMG_NAME=Freefall-macOS.dmg
+INTEL_DMG_NAME=Freefall-macOS-intel.dmg
 APPIMAGE_NAME=Freefall-linux-x86_64.AppImage
 MSI_NAME=Freefall-windows-x64.msi
 SUMS_NAME=SHA256SUMS
@@ -71,9 +72,14 @@ sha256_of() {
   fi
 }
 
+# listed <name>: the SHA-256 on the line for <name> in SHA256SUMS, if there is one.
+listed() {
+  awk -v n="$1" '{ f = $2; sub(/^\*/, "", f); if (f == n) { print tolower($1); exit } }' "$TMP/$SUMS_NAME"
+}
+
 # verify <file> <name>: the file's SHA-256 must equal the line for <name> in SHA256SUMS.
 verify() {
-  expected=$(awk -v n="$2" '{ f = $2; sub(/^\*/, "", f); if (f == n) { print tolower($1); exit } }' "$TMP/$SUMS_NAME")
+  expected=$(listed "$2")
   [ -n "$expected" ] || fail "$2 is not listed in $SUMS_NAME; nothing was installed"
   case "$expected" in
     *[!0-9a-f]*) fail "$SUMS_NAME has a malformed line for $2; nothing was installed" ;;
@@ -89,6 +95,9 @@ download_checked() {
   TMP=$(mktemp -d "${TMPDIR:-/tmp}/freefall-install.XXXXXX")
   say "Downloading $1"
   fetch "$BASE/$SUMS_NAME" "$TMP/$SUMS_NAME"
+  if [ "$1" = "$INTEL_DMG_NAME" ] && [ -z "$(listed "$1")" ]; then
+    fail "this Mac has an Intel chip and this release has no app for it (no $1 in $SUMS_NAME); nothing was installed. See https://github.com/$REPO#intel-mac"
+  fi
   fetch "$BASE/$1" "$TMP/$1"
   verify "$TMP/$1" "$1"
 }
@@ -97,11 +106,14 @@ install_macos() {
   arch=${FREEFALL_ARCH:-$(uname -m)}
   case "$arch" in
     arm64 | aarch64) ;;
-    *)
-      # uname may report x86_64 in a translated terminal on Apple silicon.
+    x86_64 | amd64)
+      # uname may report x86_64 in a translated terminal (Rosetta) on Apple silicon.
       if [ -n "${FREEFALL_ARCH:-}" ] || [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" != 1 ]; then
-        fail "the macOS installer requires Apple silicon; this machine is $arch"
+        DMG_NAME=$INTEL_DMG_NAME
       fi
+      ;;
+    *)
+      fail "unsupported macOS architecture: $arch"
       ;;
   esac
 

@@ -1,6 +1,7 @@
 #!/bin/sh
-# Build dist/Freefall.dmg: Freefall.app with its brain inside, for a Mac with
-# no Command Line Tools, no Python and no clone (macOS 14+, Apple silicon).
+# Build dist/Freefall.dmg (Apple silicon) or dist/Freefall-macOS-intel.dmg
+# (Intel): Freefall.app with its brain inside, for a Mac with no Command Line
+# Tools, no Python and no clone (macOS 14+).
 #
 #   scripts/build_dmg.sh             build, sign, and notarize when credentials are set
 #   scripts/build_dmg.sh --check     then run scripts/check_dmg.sh on the result
@@ -22,7 +23,13 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${FREEFALL_DMG_WORK:-$ROOT/build/dmg}"
 DIST="${FREEFALL_DMG_DIST:-$ROOT/dist}"
-DMG="$DIST/Freefall.dmg"
+ARCH="$(uname -m)"
+case "$ARCH" in
+  arm64) DMG_NAME=Freefall.dmg ;;
+  x86_64) DMG_NAME=Freefall-macOS-intel.dmg ;;
+  *) DMG_NAME=Freefall.dmg ;;
+esac
+DMG="$DIST/$DMG_NAME"
 CHECK=0
 for arg in "$@"; do
   case "$arg" in
@@ -37,7 +44,15 @@ fail() { printf '\nerror: %s\n' "$1" >&2; exit 1; }
 START=$(date +%s)
 
 [ "$(uname -s)" = Darwin ] || fail "the DMG is built on macOS"
-[ "$(uname -m)" = arm64 ] || fail "the bundled runtime is Apple silicon only for now; build on an Apple silicon Mac"
+case "$ARCH" in
+  arm64) ;;
+  x86_64)
+    command -v cargo >/dev/null 2>&1 || fail "the Intel DMG builds cryptography and needs Rust (cargo): https://rustup.rs"
+    ;;
+  *) fail "unsupported Mac architecture: $ARCH (expected arm64 or x86_64)" ;;
+esac
+FREEFALL_DMG_ARCH="$ARCH"
+export FREEFALL_DMG_ARCH
 command -v swift >/dev/null 2>&1 || fail "Swift is missing on this build machine: xcode-select --install"
 
 pick_python() {
@@ -105,7 +120,7 @@ if [ "$MODE" = notarize ]; then
 fi
 
 # ---------------------------------------------------------------- dmg
-step "Freefall.dmg"
+step "$DMG_NAME"
 ROOTDIR="$WORK/dmgroot"
 rm -rf "$ROOTDIR" "$DMG"
 mkdir -p "$ROOTDIR"
@@ -124,7 +139,7 @@ if [ "$MODE" = notarize ]; then
   spctl --assess --type open --context context:primary-signature --verbose "$DMG"
 fi
 hdiutil verify -quiet "$DMG"
-( cd "$DIST" && shasum -a 256 Freefall.dmg > SHA256SUMS )
+( cd "$DIST" && shasum -a 256 "$DMG_NAME" > SHA256SUMS )
 
 # ---------------------------------------------------------------- done
 END=$(date +%s)

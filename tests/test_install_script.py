@@ -297,12 +297,39 @@ def test_linux_other_arch_is_refused(tmp_path, linux_release):
     assert r.returncode != 0 and "x86_64" in r.stderr
 
 
-def test_macos_intel_is_refused_before_downloading(tmp_path):
+def test_macos_other_arch_is_refused(tmp_path):
     release = tmp_path / "no-assets"
     release.mkdir()
     dest = tmp_path / "Apps"
-    r = run(tmp_path, release, dest, FREEFALL_OS="Darwin", FREEFALL_ARCH="x86_64")
-    assert r.returncode != 0 and "Apple silicon" in r.stderr
+    r = run(tmp_path, release, dest, FREEFALL_OS="Darwin", FREEFALL_ARCH="ppc")
+    assert r.returncode != 0 and "unsupported macOS architecture" in r.stderr
+    assert not dest.exists() and not leftovers(tmp_path)
+
+
+def test_macos_intel_missing_from_release_gives_clear_error(tmp_path):
+    release = tmp_path / "arm-only"
+    release.mkdir()
+    write_sums(release, {DMG: "a" * 64})
+    commands = tmp_path / "mac-stubs"
+    commands.mkdir()
+    for name, body in (
+        ("sw_vers", "#!/bin/sh\necho 15.0\n"),
+        ("hdiutil", "#!/bin/sh\nexit 0\n"),
+    ):
+        p = commands / name
+        p.write_text(body, encoding="utf-8")
+        p.chmod(0o755)
+    dest = tmp_path / "Apps"
+    r = run(
+        tmp_path,
+        release,
+        dest,
+        FREEFALL_OS="Darwin",
+        FREEFALL_ARCH="x86_64",
+        PATH=os.pathsep.join((str(commands), os.environ["PATH"])),
+    )
+    assert r.returncode != 0
+    assert "Intel" in r.stderr and "Freefall-macOS-intel.dmg" in r.stderr
     assert not dest.exists() and not leftovers(tmp_path)
 
 

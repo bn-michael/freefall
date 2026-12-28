@@ -74,10 +74,34 @@ TARGET="$ROOT"
 if "$VENV/bin/python" -c 'import sys; sys.exit(0 if (3, 12) <= sys.version_info[:2] < (3, 14) else 1)' 2>/dev/null; then
   TARGET="$ROOT[local-stt]"
 fi
-if [ -n "$UV" ]; then
-  "$UV" pip install --quiet --python "$VENV/bin/python" -e "$TARGET"
+pip_install() {
+  if [ -n "$UV" ]; then
+    "$UV" pip install --quiet --python "$VENV/bin/python" "$@"
+  else
+    "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check "$@"
+  fi
+}
+HOST_ARCH="$("$VENV/bin/python" -c 'import platform; print(platform.machine())')"
+if [ "$HOST_ARCH" = x86_64 ]; then
+  command -v cargo >/dev/null 2>&1 || fail "Intel Mac source installs build cryptography==51.0.1 and need Rust (https://rustup.rs). Or download Freefall-macOS-intel.dmg."
+  if [ -z "${OPENSSL_DIR:-}" ]; then
+    if command -v brew >/dev/null 2>&1 && brew --prefix openssl@3 >/dev/null 2>&1; then
+      OPENSSL_DIR="$(brew --prefix openssl@3)"
+      export OPENSSL_DIR
+    elif [ -d /usr/local/opt/openssl@3 ]; then
+      OPENSSL_DIR=/usr/local/opt/openssl@3
+      export OPENSSL_DIR
+    else
+      fail "Intel Mac source installs need OpenSSL 3 (brew install openssl@3, then set OPENSSL_DIR), or run scripts/build_dmg.sh which builds static OpenSSL automatically."
+    fi
+  fi
+  pip_install -e "$TARGET"
+  # PyObjC's CoreMedia 13.1 wheel has a broken x86_64 link to @rpath/libswiftCoreMedia.dylib.
+  # Rebuild it from source against the local macOS SDK so CoreMedia and AVFoundation load.
+  ARCHFLAGS="-arch x86_64" "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check \
+    --force-reinstall --no-deps --no-binary pyobjc-framework-coremedia pyobjc-framework-coremedia==13.1
 else
-  "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check -e "$TARGET"
+  pip_install -e "$TARGET"
 fi
 "$VENV/bin/python" -m freefall.cli --version >/dev/null || fail "the brain did not import; see the pip output above"
 echo "    brain installed (pinned dependencies)"
