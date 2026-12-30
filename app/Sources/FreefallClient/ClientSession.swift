@@ -270,8 +270,10 @@ public final class ClientSession {
     /// session.created.
     var mayTalk: Bool { brainVerified || config.ownerToken == nil }
 
-    /// Speaks `say` lines; nil = silent. Replaceable (tests use a fake).
+    /// Speaks replies, confirmation prompts, errors, and task completion;
+    /// nil = silent. Replaceable (tests use a fake).
     public var speaker: SpeechEngine?
+    var voiceFeedback = VoiceFeedback()
 
     /// For a drawing at a point: the window under it (the drawing follows it)
     /// and the password fields of the app to check (frames only). Tests
@@ -328,10 +330,19 @@ public final class ClientSession {
     /// Silence now (talk shortcut, Esc). Queued lines are dropped too.
     public func stopSpeaking() { speaker?.stop() }
 
+    /// Speak one voice-feedback cue when voice output is enabled and Live is
+    /// not already speaking directly.
+    func speakFeedback(_ cue: VoiceFeedback.Cue?) {
+        guard Freefall.voiceOutput, live == nil, !stopped, let cue, let speaker else { return }
+        if cue.interrupt { speaker.stop() }
+        speaker.speak(cue.text)
+    }
+
     /// One Esc: stop talking and wipe the drawings (the brain hears it).
     /// Esc twice still stops everything.
     func escapePressed() {
         stopSpeaking()
+        voiceFeedback.resetTurn()
         overlay?.model.clearInk()
         overlay?.drawing.store.clear(byUser: true)
     }
@@ -391,6 +402,7 @@ public final class ClientSession {
         overlay?.model.onStop = { [weak self] in self?.userStop() }
         overlay?.model.onLog = { [weak self] line in self?.events.log(line) }
         overlay?.model.onConfirm = { [weak self] id, ok in
+            self?.stopSpeaking()
             self?.send(EventType.confirmReply, ConfirmReply(confirmID: id, approved: ok))
         }
         overlay?.drawing.store.onEvent = { [weak self] e in
@@ -403,6 +415,8 @@ public final class ClientSession {
     public func close() {
         stopped = true
         closed = true
+        stopSpeaking()
+        voice?.flush()
         connection.onEvent = nil
         connection.onOpen = nil
         connection.onClose = nil
@@ -749,6 +763,7 @@ public final class ClientSession {
     /// model task: the title may be model text, so it is never remembered.
     public func sendText(_ text: String, replay: Bool = false) {
         resumeInput()
+        voiceFeedback.resetTurn()
         send(EventType.inputTextAppend, InputTextAppend(text: text, replay: replay ? true : nil))
     }
 
@@ -803,6 +818,7 @@ public final class ClientSession {
     func finishOnDevice(_ text: String, after e: ErrorEvent) {
         guard !text.isEmpty else {
             overlay?.model.showError(CompanionNotice.error(code: e.code, message: e.message).short)
+            speakFeedback(voiceFeedback.error(code: e.code, message: e.message))
             events.error(e)
             return
         }
@@ -819,6 +835,8 @@ public final class ClientSession {
 
     /// Push to talk pressed (not Live, which streams continuously).
     public func beginTalk() {
+        stopSpeaking()
+        voiceFeedback.resetTurn()
         talk.begin(keeping: config.onDeviceSpeech != nil)
     }
 
@@ -1406,7 +1424,11 @@ public final class ClientSession {
                 // Blocked, or allowed and then not sent after all (stale target,
                 // repeat guard): no click comes, so the Drop goes back now.
                 if s.outcome == "block" || s.withdrawn == true { overlay?.model.cancelPreview() }
-                if s.outcome == "block" { overlay?.model.showError(s.reason ?? "Blocked for safety") }  // showError fits it in 40
+                if s.outcome == "block" {
+                    let reason = s.reason ?? "Blocked for safety"
+                    overlay?.model.showError(reason)  // showError fits it in 40
+                    speakFeedback(voiceFeedback.error(text: reason))
+                }
             }
         case EventType.confirmRequest:
             guard !takeoverPending else { return }
@@ -1423,7 +1445,10 @@ public final class ClientSession {
             }
         case EventType.taskUpdated:
             if let t = try? env.payload(TaskUpdated.self) {
-                if t.state == "done", overlay?.model.state != .error { overlay?.model.set(state: .done) }
+                let inError = overlay?.model.state == .error
+                if t.state == "done", !inError { overlay?.model.set(state: .done) }
+                let cue = voiceFeedback.taskUpdated(t)
+                if !inError { speakFeedback(cue) }
                 noteTask(t)
                 events.task(t)
             }
@@ -1462,6 +1487,7 @@ public final class ClientSession {
                 if e.code == "insert" || e.code == "bad_event" { insertPending = false }  // that Insert will not come down
                 // A plain line that fits; the app puts the whole reason in the answer card.
                 overlay?.model.showError(CompanionNotice.error(code: e.code, message: e.message).short)
+                speakFeedback(voiceFeedback.error(code: e.code, message: e.message))
                 events.error(e)
             }
         default:
@@ -1500,6 +1526,7 @@ public final class ClientSession {
         if let o = overlay {
             o.model.requestConfirm(id: r.confirm_id, summary: r.summary,
                                    countdown: Self.confirmWait(requested: r.countdown_s, limit: confirmCountdown))
+            speakFeedback(voiceFeedback.confirm(r))
         } else {
             let ok = config.autoConfirm ?? false
             events.log("confirmation \(public: ok ? "approved" : "denied") by --confirm policy")
@@ -1523,7 +1550,7 @@ public final class ClientSession {
     /// on, and never while Live is talking itself.
     func say(_ text: String) {
         overlay?.model.say(text)
-        if Freefall.voiceOutput, live == nil, !stopped { speaker?.speak(text) }
+        speakFeedback(voiceFeedback.reply(text))
         events.say(text)
     }
 

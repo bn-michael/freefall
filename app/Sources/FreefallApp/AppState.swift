@@ -367,7 +367,8 @@ final class AppState: ObservableObject {
     var liveVoice: Bool { Freefall.voiceOutput && voiceOn && !quietSessions }
 
     var speechSettings: SpeechSettings {
-        SpeechSettings(enabled: voiceOn, engine: voiceEngine, voice: voiceName.isEmpty ? nil : voiceName, rate: voiceRate)
+        SpeechSettings(enabled: voiceOn && !quietSessions, engine: voiceEngine,
+                       voice: voiceName.isEmpty ? nil : voiceName, rate: voiceRate)
     }
 
     /// The running session keeps its engine; swap it for the new settings.
@@ -1158,7 +1159,7 @@ final class AppState: ObservableObject {
         cfg.capture.hidePasswordManagers = hidePasswordManagers
         cfg.drawingsVisible = drawingsVisible
         cfg.speakLive = liveVoice
-        if Freefall.voiceOutput {
+        if Freefall.voiceOutput && !quietSessions {
             cfg.speech = speechSettings
             // Read only when the cloud voice is picked; it stays in this process.
             cfg.speechKey = { KeychainStore.read(account: "OPENAI_API_KEY") }

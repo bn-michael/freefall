@@ -91,14 +91,14 @@ let expectedLabels: [OnboardingStep: [String]] = [
                 "Open Freefall at login", "Remember my recent tasks", "Back", "Done"],
 ]
 
-/// Freefall does not speak back in this version: no output-voice control on the Voice step.
+/// Spoken feedback is available on the Voice step when turned on.
 @MainActor
-@Test func theVoiceStepOffersNoSpokenReplies() async {
+@Test func theVoiceStepOffersSpokenReplies() async {
     let state = onboardingState()
-    state.voiceOn = true  // even a saved "on" shows nothing
+    state.voiceOn = true
     let labels = await spoken(.voice, state).map(\.label)
-    for gone in ["Also speak replies", "Reply voice", "Play a test reply"] {
-        #expect(!labels.contains { $0.contains(gone) }, "still labelled \"\(gone)\"")
+    for want in ["Also speak replies", "Reply voice", "Play a test reply"] {
+        #expect(labels.contains { $0.contains(want) }, "missing \"\(want)\"")
     }
 }
 

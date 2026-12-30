@@ -417,7 +417,7 @@ struct SettingsView: View {
             Toggle(isOn: $state.voiceOn) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Speak replies")
-                    Text("Off by default. Answers are always written on screen; this reads them out loud too.")
+                    Text("Off by default. Reads replies, confirmation prompts, errors, and task completion out loud without narrating every click.")
                         .font(T.callout).foregroundStyle(P.ink2)
                 }
             }

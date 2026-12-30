@@ -180,20 +180,18 @@ final class FakeSink: PCMSink {
 
     func sayEnvelope(_ text: String) -> Envelope { Envelope(type: EventType.say, ts: 0, data: ["text": .string(text)]) }
 
-    /// v0.4.0 does not speak back: a say line, in every mode, only shows its bubble.
-    @MainActor @Test func sayLinesOnlyShowTheirBubble() {
-        #expect(!Freefall.voiceOutput)
+    /// With voice output on, say lines both show their bubble and speak in every mode.
+    @MainActor @Test func sayLinesSpeakWhenEnabled() {
+        #expect(Freefall.voiceOutput)
         for mode: InputMode in [.dryRun, .background, .guide] {
             var cfg = SessionConfig()
             cfg.mode = mode
-            cfg.speech = SpeechSettings(enabled: true, engine: .openai)  // spoken replies asked for, with a key
-            var keyReads = 0
-            cfg.speechKey = { keyReads += 1; return "k" }
+            cfg.speech = SpeechSettings(enabled: true, engine: .system)
             let overlay = OverlayController()  // never shown
             let s = ClientSession(config: cfg, overlay: overlay)
-            #expect(s.speaker == nil, "no speaker is made, mode \(mode)")
+            #expect(s.speaker is SystemSpeech, "speaker is made when enabled, mode \(mode)")
             let fake = FakeSpeech()
-            s.speaker = fake  // even one put in place is never used
+            s.speaker = fake
             var said: [String] = []
             s.events.say = { said.append($0) }
             s.handle(sayEnvelope("Search is the field at the top."))
@@ -201,10 +199,82 @@ final class FakeSink: PCMSink {
             s.handle(sayEnvelope("Then press Search."))
             #expect(overlay.model.bubble?.text == "Then press Search.", "mode \(mode)")
             #expect(said == ["Search is the field at the top.", "Then press Search."], "mode \(mode)")
-            #expect(fake.spoken.isEmpty, "mode \(mode)")
-            #expect(keyReads == 0, "the OpenAI key is never read for a voice, mode \(mode)")
+            #expect(fake.spoken == ["Search is the field at the top.", "Then press Search."], "mode \(mode)")
             #expect(s.capabilities.contains("say.stream"), "the bubble still streams, mode \(mode)")
         }
+    }
+
+    @MainActor @Test func voiceFeedbackSpeaksConfirmationsErrorsAndCompletionWithoutSpam() {
+        var cfg = SessionConfig()
+        cfg.mode = .dryRun
+        cfg.captureEnabled = false
+        cfg.inputTap = false
+        let overlay = OverlayController()
+        let s = ClientSession(config: cfg, overlay: overlay)
+        let fake = FakeSpeech()
+        s.speaker = fake
+
+        // Task with no say line -> speaks "Done." once.
+        s.handle(Envelope(type: EventType.taskUpdated, ts: 0,
+                          data: ["task_id": "t1", "state": "active", "title": "scroll down"]))
+        s.handle(Envelope(type: EventType.taskUpdated, ts: 0,
+                          data: ["task_id": "t1", "state": "done", "title": "scroll down"]))
+        s.handle(Envelope(type: EventType.taskUpdated, ts: 0,
+                          data: ["task_id": "t1", "state": "done", "title": "scroll down"]))
+        #expect(fake.spoken == ["Done."])
+
+        // Task that speaks a say reply -> no redundant "Done.".
+        s.handle(Envelope(type: EventType.taskUpdated, ts: 0,
+                          data: ["task_id": "t2", "state": "active", "title": "answer"]))
+        s.handle(sayEnvelope("The build passed."))
+        s.handle(Envelope(type: EventType.taskUpdated, ts: 0,
+                          data: ["task_id": "t2", "state": "done", "title": "answer"]))
+        #expect(fake.spoken == ["Done.", "The build passed."])
+
+        // Confirmation request interrupts prior speech and speaks the prompt.
+        let stopsBeforeConfirm = fake.stops
+        s.handle(Envelope(type: EventType.confirmRequest, ts: 0,
+                          data: ["confirm_id": "c1", "summary": "click \"Delete\"", "countdown_s": 10]))
+        #expect(fake.stops == stopsBeforeConfirm + 1)
+        #expect(fake.spoken.last == "Please confirm: click \"Delete\"")
+
+        // Error interrupts prior speech and suppresses a subsequent "Done.".
+        let stopsBeforeError = fake.stops
+        s.handle(Envelope(type: EventType.taskUpdated, ts: 0,
+                          data: ["task_id": "t3", "state": "active", "title": "run"]))
+        s.handle(Envelope(type: EventType.error, ts: 0,
+                          data: ["code": "timeout", "message": .string(String(repeating: "x", count: 80))]))
+        #expect(fake.stops == stopsBeforeError + 1)
+        #expect(fake.spoken.last == "Took too long, so I stopped")
+        s.handle(Envelope(type: EventType.taskUpdated, ts: 0,
+                          data: ["task_id": "t3", "state": "done", "title": "run"]))
+        #expect(fake.spoken.last == "Took too long, so I stopped")
+
+        // Safety block speaks the block reason.
+        s.handle(Envelope(type: EventType.safetyFinished, ts: 0,
+                          data: ["cmd_id": "cmd1", "outcome": "block", "reason": "Blocked for safety"]))
+        #expect(fake.spoken.last == "Blocked for safety")
+
+        // Push-to-talk and close both silence speech immediately.
+        let stopsBeforeTalk = fake.stops
+        s.beginTalk()
+        #expect(fake.stops == stopsBeforeTalk + 1)
+        s.close()
+        #expect(fake.stops == stopsBeforeTalk + 2)
+    }
+
+    @MainActor @Test func headlessAutoConfirmDoesNotSpeakPrompt() {
+        var cfg = SessionConfig()
+        cfg.mode = .dryRun
+        cfg.captureEnabled = false
+        cfg.inputTap = false
+        cfg.autoConfirm = false
+        let s = ClientSession(config: cfg, overlay: nil)
+        let fake = FakeSpeech()
+        s.speaker = fake
+        s.handle(Envelope(type: EventType.confirmRequest, ts: 0,
+                          data: ["confirm_id": "c1", "summary": "click \"Delete\"", "countdown_s": 10]))
+        #expect(fake.spoken.isEmpty)
     }
 
     /// The speech engines themselves, used only when `Freefall.voiceOutput` is on.

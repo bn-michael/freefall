@@ -28,10 +28,10 @@ extension OnboardingView {
 
             speechModelList
 
-            // Freefall does not speak back in this version: no switch that would do nothing.
             if Freefall.voiceOutput {
-                OBSwitch(title: "Also speak replies", detail: "Off by default. Answers are always written on screen; this reads them out loud too.",
-                         isOn: $state.voiceOn, hint: "Turns spoken replies on or off. Answers stay written on screen either way.")
+                OBSwitch(title: "Also speak replies",
+                         detail: "Off by default. Reads replies, confirmation prompts, errors, and task completion out loud.",
+                         isOn: $state.voiceOn, hint: "Turns spoken feedback on or off. Answers stay written on screen either way.")
             }
             if Freefall.voiceOutput && state.voiceOn {
                 HStack(spacing: 12) {
