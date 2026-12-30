@@ -165,13 +165,13 @@ jobs:
           if [ -f "$RUNNER_TEMP/signing.keychain-db" ]; then security delete-keychain "$RUNNER_TEMP/signing.keychain-db"; fi
 
 
-  # The same build on GitHub's Intel macOS 15 runner. Builds cryptography==51.0.1
+  # The same build on GitHub's Intel macOS 26 runner. Builds cryptography==51.0.1
   # (pinned sdist + pinned static OpenSSL + pinned Rust toolchain) and rebuilds
   # pyobjc-framework-CoreMedia from its pinned sdist against the local SDK.
   dmg-intel:
     name: dmg-intel
     needs: version
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 90
     environment: release
     env:

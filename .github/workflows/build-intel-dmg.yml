@@ -1,4 +1,4 @@
-# Build Freefall-macOS-intel.dmg on GitHub's macos-15-intel runner and upload
+# Build Freefall-macOS-intel.dmg on GitHub's macos-26-intel runner and upload
 # it as a workflow artifact. Triggered manually or on push to intel-mac-support.
 # Read-only token, no secrets, actions pinned by commit SHA.
 name: Build Intel Mac DMG
@@ -21,7 +21,7 @@ env:
 jobs:
   build-intel-dmg:
     name: build-intel-dmg
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
