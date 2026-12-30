@@ -4,6 +4,8 @@
 name: Build Apple Silicon Mac DMG
 
 on:
+  push:
+    branches: [intel-mac-support]
   workflow_dispatch:
 
 permissions:
